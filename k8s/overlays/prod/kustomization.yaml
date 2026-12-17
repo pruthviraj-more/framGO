@@ -1,0 +1,45 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: prod
+
+resources:
+  - namespace.yaml
+  - ../../base
+  - hpa.yaml
+
+configMapGenerator:
+  - name: framgo-config
+    literals:
+      - NODE_ENV=production
+      - CORS_ORIGIN=https://www.example.com
+      - DB_PORT=5432
+      - AUTH_DB_HOST=framgo-prod-auth.xxxxxxxxxxxx.AWS_REGION.rds.amazonaws.com
+      - CATALOG_DB_HOST=framgo-prod-catalog.xxxxxxxxxxxx.AWS_REGION.rds.amazonaws.com
+      - CART_DB_HOST=framgo-prod-cart.xxxxxxxxxxxx.AWS_REGION.rds.amazonaws.com
+      - ORDER_DB_HOST=framgo-prod-order.xxxxxxxxxxxx.AWS_REGION.rds.amazonaws.com
+      - PAYMENT_DB_HOST=framgo-prod-payment.xxxxxxxxxxxx.AWS_REGION.rds.amazonaws.com
+      - AUTH_SERVICE_URL=http://auth-service:4001
+      - CATALOG_SERVICE_URL=http://catalog-service:4002
+      - CART_SERVICE_URL=http://cart-service:4003
+      - ORDER_SERVICE_URL=http://order-service:4004
+      - PAYMENT_SERVICE_URL=http://payment-service:4005
+
+images:
+  - name: AWS_ACCOUNT_ID.dkr.ecr.AWS_REGION.amazonaws.com/framgo/api-gateway
+    newTag: prod-latest
+  - name: AWS_ACCOUNT_ID.dkr.ecr.AWS_REGION.amazonaws.com/framgo/auth-service
+    newTag: prod-latest
+  - name: AWS_ACCOUNT_ID.dkr.ecr.AWS_REGION.amazonaws.com/framgo/catalog-service
+    newTag: prod-latest
+  - name: AWS_ACCOUNT_ID.dkr.ecr.AWS_REGION.amazonaws.com/framgo/cart-service
+    newTag: prod-latest
+  - name: AWS_ACCOUNT_ID.dkr.ecr.AWS_REGION.amazonaws.com/framgo/order-service
+    newTag: prod-latest
+  - name: AWS_ACCOUNT_ID.dkr.ecr.AWS_REGION.amazonaws.com/framgo/payment-service
+    newTag: prod-latest
+
+patches:
+  - path: ingress-patch.yaml
+  - path: replicas-patch.yaml
+  - path: external-secrets-patch.yaml

@@ -1,0 +1,19 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - api-gateway/deployment.yaml
+  - api-gateway/service.yaml
+  - api-gateway/ingress.yaml
+  - auth-service/deployment.yaml
+  - auth-service/service.yaml
+  - catalog-service/deployment.yaml
+  - catalog-service/service.yaml
+  - cart-service/deployment.yaml
+  - cart-service/service.yaml
+  - order-service/deployment.yaml
+  - order-service/service.yaml
+  - payment-service/deployment.yaml
+  - payment-service/service.yaml
+  - external-secrets/secret-store.yaml
+  - external-secrets/external-secrets.yaml
