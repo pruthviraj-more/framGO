@@ -9,7 +9,7 @@ This document explains the end-to-end deployment architecture for **FramGO**, co
 FramGO uses a **decoupled cloud-native architecture** on AWS:
 
 1. **Frontend**: Static SPA built with Vite + React, hosted on **Amazon S3** and served globally via **Amazon CloudFront** (3 separate S3 buckets + 3 CloudFront distributions + 3 DNS records for `dev`, `qa`, and `prod`).
-2. **Backend**: 6 Node.js microservices running on a **single Amazon EKS cluster**, isolated by Kubernetes **Namespaces** (`dev`, `qa`, `prod`), exposed only through `api-gateway` via an **AWS Application Load Balancer (ALB)**, backed by **Amazon RDS (PostgreSQL)** and **AWS Secrets Manager**.
+2. **Backend**: 6 Node.js microservices running on a **single Amazon EKS cluster**, isolated by Kubernetes **Namespaces** (`dev`, `qa`, `prod`), deployed via **Argo CD (GitOps)** from Kustomize overlays, exposed only through `api-gateway` via an **AWS Application Load Balancer (ALB)**, backed by **Amazon RDS (PostgreSQL)** and **AWS Secrets Manager**.
 
 ```mermaid
 
@@ -81,10 +81,16 @@ flowchart LR
 - **Why only `api-gateway` has an Ingress**: The 5 domain services (`auth-service`, `catalog-service`, `cart-service`, `order-service`, `payment-service`) are `ClusterIP` services reachable only inside the cluster. Only `api-gateway` is exposed externally through the AWS ALB, enforcing a single entry point.
 - **Why Managed RDS PostgreSQL (external to EKS)**: Stateful databases in Kubernetes require careful storage class, backup, and failover management. Amazon RDS provides automated backups, Multi-AZ failover, and patching out of the box.
 - **Why External Secrets Operator (ESO) + AWS Secrets Manager**: Kubernetes `Secret` YAML files should never contain real credentials in Git. ESO syncs `DB_USER`, `DB_PASSWORD`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, and `PAYMENT_WEBHOOK_SECRET` directly from AWS Secrets Manager into each namespace using IAM Roles for Service Accounts (IRSA).
+- **Why Argo CD + GitOps Image Tagging**:
+  - GitHub Actions builds and pushes Docker images to **Amazon ECR** only for the microservices that changed (`dorny/paths-filter@v3` on `server/<service>/**`).
+  - After pushing `<env>-<github.sha>` and `<env>-latest` to ECR, the workflow updates the image tag in `k8s/overlays/<env>/kustomization.yaml` and commits with `[skip ci]`.
+  - **Argo CD** watches each branch (`dev`, `qa`, `main`) and path (`k8s/overlays/dev`, `k8s/overlays/qa`, `k8s/overlays/prod`) and automatically syncs the updated Kustomize manifests to EKS, keeping Git as the single source of truth without giving GitHub Actions direct `kubectl` cluster access.
 
 ---
 
 ## 4. CI/CD Workflows Reference
+
+### Frontend Workflows (S3 + CloudFront)
 
 | Workflow File | Trigger Branch | Path Filter | Target |
 | :--- | :--- | :--- | :--- |
@@ -92,7 +98,15 @@ flowchart LR
 | [frontend-deploy-dev.yml](file:///c:/Users/morep/OneDrive/Documents/framGO/.github/workflows/frontend-deploy-dev.yml) | `dev` | `client side ecommerce web app/client/**` | Dev S3 + CloudFront |
 | [frontend-deploy-qa.yml](file:///c:/Users/morep/OneDrive/Documents/framGO/.github/workflows/frontend-deploy-qa.yml) | `qa` | `client side ecommerce web app/client/**` | QA S3 + CloudFront |
 
+### Backend Workflows (ECR Build & Push + Argo CD GitOps)
+
+| Workflow File | Trigger Branch | Path Filter | Target |
+| :--- | :--- | :--- | :--- |
+| [backend-deploy.yml](file:///c:/Users/morep/OneDrive/Documents/framGO/.github/workflows/backend-deploy.yml) | `main` | `server/<service>/**` | Push to ECR (`prod-<sha>`) + update `k8s/overlays/prod` |
+| [backend-deploy-dev.yml](file:///c:/Users/morep/OneDrive/Documents/framGO/.github/workflows/backend-deploy-dev.yml) | `dev` | `server/<service>/**` | Push to ECR (`dev-<sha>`) + update `k8s/overlays/dev` |
+| [backend-deploy-qa.yml](file:///c:/Users/morep/OneDrive/Documents/framGO/.github/workflows/backend-deploy-qa.yml) | `qa` | `server/<service>/**` | Push to ECR (`qa-<sha>`) + update `k8s/overlays/qa` |
+
 ### Required GitHub Repository Secrets & Variables
-- **Prod**: `PROD_AWS_ROLE_ARN`, `PROD_S3_BUCKET_NAME`, `PROD_CLOUDFRONT_DISTRIBUTION_ID` (Secrets) + `PROD_AWS_REGION` (Variable)
-- **Dev**: `DEV_AWS_ROLE_ARN`, `DEV_S3_BUCKET_NAME`, `DEV_CLOUDFRONT_DISTRIBUTION_ID` (Secrets) + `DEV_AWS_REGION` (Variable)
-- **QA**: `QA_AWS_ROLE_ARN`, `QA_S3_BUCKET_NAME`, `QA_CLOUDFRONT_DISTRIBUTION_ID` (Secrets) + `QA_AWS_REGION` (Variable)
+- **Prod**: `PROD_AWS_ROLE_ARN` (needs S3/CloudFront + ECR push permissions), `PROD_S3_BUCKET_NAME`, `PROD_CLOUDFRONT_DISTRIBUTION_ID` (Secrets) + `PROD_AWS_REGION` (Variable)
+- **Dev**: `DEV_AWS_ROLE_ARN` (needs S3/CloudFront + ECR push permissions), `DEV_S3_BUCKET_NAME`, `DEV_CLOUDFRONT_DISTRIBUTION_ID` (Secrets) + `DEV_AWS_REGION` (Variable)
+- **QA**: `QA_AWS_ROLE_ARN` (needs S3/CloudFront + ECR push permissions), `QA_S3_BUCKET_NAME`, `QA_CLOUDFRONT_DISTRIBUTION_ID` (Secrets) + `QA_AWS_REGION` (Variable)
